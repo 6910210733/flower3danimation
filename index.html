@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>I made this flower for you.</title>
+  <title>Tonfaiii<3</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -39,6 +39,20 @@
       touch-action: none;
     }
 
+    #meteor-canvas {
+      position: fixed;
+      inset: 0;
+      display: block;
+      width: 100vw;
+      height: 100vh;
+      z-index: 0;
+      pointer-events: none;
+    }
+
+    #scene {
+      z-index: 2;
+    }
+
     #scene:active {
       cursor: grabbing;
     }
@@ -49,7 +63,7 @@
       display: block;
       width: 100vw;
       height: 100vh;
-      z-index: 2;
+      z-index: 3;
       pointer-events: none;
     }
 
@@ -110,6 +124,9 @@
   </style>
 </head>
 <body>
+  <!-- Dedicated transparent meteor shower background canvas -->
+  <canvas id="meteor-canvas"></canvas>
+
   <!-- Main full-viewport 3D bouquet canvas (WebGL 1 primary, Canvas 2D Z-buffer fallback) -->
   <canvas id="scene"></canvas>
 
@@ -144,6 +161,8 @@
       // ============================================================
       // DOM References & Shared State
       // ============================================================
+      const meteorCanvas = document.getElementById("meteor-canvas");
+      const meteorCtx = meteorCanvas.getContext("2d");
       const canvas = document.getElementById("scene");
       const textCanvas = document.getElementById("text-canvas");
       const textCtx = textCanvas.getContext("2d");
@@ -180,6 +199,219 @@
 
       let simTime = 0;
       let lastTimestamp = performance.now();
+
+      // ============================================================
+      // Meteor Shower Background Canvas (HiDPI + Parallax + Reduced Motion)
+      // ============================================================
+      const prefersReducedMotion =
+        window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+      const meteorPalettes = [
+        { head: "255, 248, 240", mid: "255, 224, 198", tail: "255, 168, 206" }, // warm champagne + rose
+        { head: "255, 252, 255", mid: "242, 214, 232", tail: "214, 162, 210" }, // soft white + lilac rose
+        { head: "246, 252, 255", mid: "204, 232, 255", tail: "244, 178, 212" }, // ice blue + blush
+      ];
+
+      let meteorDpr = 1;
+      let meteorCssW = 1;
+      let meteorCssH = 1;
+      let meteors = [];
+      let heroSpawnTimer = 0;
+      let microSpawnTimer = 0;
+      let burstCooldown = 2.2;
+
+      function resizeMeteorCanvas() {
+        meteorDpr = Math.min(window.devicePixelRatio || 1, 2.5);
+        meteorCssW = Math.max(1, window.innerWidth);
+        meteorCssH = Math.max(1, window.innerHeight);
+        meteorCanvas.width = Math.round(meteorCssW * meteorDpr);
+        meteorCanvas.height = Math.round(meteorCssH * meteorDpr);
+        meteorCanvas.style.width = meteorCssW + "px";
+        meteorCanvas.style.height = meteorCssH + "px";
+      }
+
+      function createMeteor(layer, initialSpread, offsetScale) {
+        const isHero = layer === "hero";
+        const angle = (31 + Math.random() * 15) * (Math.PI / 180);
+        const dirX = Math.cos(angle);
+        const dirY = Math.sin(angle);
+
+        const speedBase = isHero
+          ? (prefersReducedMotion ? 110 : 300)
+          : (prefersReducedMotion ? 140 : 390);
+        const speedRange = isHero
+          ? (prefersReducedMotion ? 65 : 260)
+          : (prefersReducedMotion ? 90 : 310);
+        const speed = speedBase + Math.random() * speedRange;
+
+        const length = isHero
+          ? (prefersReducedMotion ? 72 : 125) + Math.random() * (prefersReducedMotion ? 52 : 140)
+          : (prefersReducedMotion ? 34 : 52) + Math.random() * (prefersReducedMotion ? 28 : 66);
+
+        const thickness = isHero
+          ? 1.05 + Math.random() * 1.45
+          : 0.55 + Math.random() * 0.72;
+
+        const palette = meteorPalettes[Math.floor(Math.random() * meteorPalettes.length)];
+        const maxAlpha = isHero
+          ? (prefersReducedMotion ? 0.26 : 0.54) + Math.random() * (prefersReducedMotion ? 0.14 : 0.34)
+          : (prefersReducedMotion ? 0.14 : 0.28) + Math.random() * (prefersReducedMotion ? 0.10 : 0.22);
+
+        const parallaxFactor = isHero
+          ? 0.42 + Math.random() * 0.62
+          : 0.14 + Math.random() * 0.34;
+
+        const spanX = meteorCssW * 1.45;
+        const jitterX = (offsetScale || 0) * 65;
+        const jitterY = (offsetScale || 0) * 48;
+        const startX = -meteorCssW * 0.22 + Math.random() * spanX + jitterX;
+        const startY = initialSpread
+          ? -meteorCssH * 0.18 + Math.random() * (meteorCssH * 0.92)
+          : -90 - Math.random() * (meteorCssH * 0.42) + jitterY;
+
+        return {
+          layer: layer,
+          x: startX,
+          y: startY,
+          vx: dirX * speed,
+          vy: dirY * speed,
+          dirX: dirX,
+          dirY: dirY,
+          length: length,
+          thickness: thickness,
+          palette: palette,
+          alpha: 0,
+          maxAlpha: maxAlpha,
+          life: 0,
+          maxLife: isHero ? 1.35 + Math.random() * 1.75 : 0.85 + Math.random() * 1.15,
+          parallaxFactor: parallaxFactor,
+        };
+      }
+
+      function initMeteors() {
+        resizeMeteorCanvas();
+        meteors = [];
+        const heroSeed = prefersReducedMotion ? 5 : 17;
+        const microSeed = prefersReducedMotion ? 6 : 25;
+
+        for (let i = 0; i < heroSeed; i++) {
+          meteors.push(createMeteor("hero", true, 0));
+        }
+        for (let j = 0; j < microSeed; j++) {
+          meteors.push(createMeteor("micro", true, 0));
+        }
+        heroSpawnTimer = 0.08;
+        microSpawnTimer = 0.05;
+        burstCooldown = prefersReducedMotion ? 5.5 : 1.9;
+      }
+
+      function renderMeteorShower(dt) {
+        if (!meteorCtx) return;
+
+        meteorCtx.setTransform(meteorDpr, 0, 0, meteorDpr, 0, 0);
+        meteorCtx.clearRect(0, 0, meteorCssW, meteorCssH);
+
+        const maxHero = prefersReducedMotion ? 7 : 22;
+        const maxMicro = prefersReducedMotion ? 9 : 30;
+
+        let heroCount = 0;
+        let microCount = 0;
+        for (let k = 0; k < meteors.length; k++) {
+          if (meteors[k].layer === "hero") heroCount++;
+          else microCount++;
+        }
+
+        heroSpawnTimer -= dt;
+        if (heroSpawnTimer <= 0 && heroCount < maxHero) {
+          meteors.push(createMeteor("hero", false, 0));
+          heroSpawnTimer = (prefersReducedMotion ? 1.15 : 0.22) * (0.55 + Math.random() * 0.85);
+        }
+
+        microSpawnTimer -= dt;
+        if (microSpawnTimer <= 0 && microCount < maxMicro) {
+          meteors.push(createMeteor("micro", false, 0));
+          microSpawnTimer = (prefersReducedMotion ? 0.9 : 0.14) * (0.5 + Math.random() * 0.85);
+        }
+
+        burstCooldown -= dt;
+        if (burstCooldown <= 0 && !prefersReducedMotion) {
+          const burstSize = 2 + (Math.random() < 0.45 ? 1 : 0);
+          for (let b = 0; b < burstSize; b++) {
+            const bLayer = b === 0 && heroCount < maxHero ? "hero" : "micro";
+            if ((bLayer === "hero" && heroCount < maxHero) || (bLayer === "micro" && microCount < maxMicro)) {
+              meteors.push(createMeteor(bLayer, false, (b - 1) * 1.1));
+              if (bLayer === "hero") heroCount++;
+              else microCount++;
+            }
+          }
+          burstCooldown = 2.4 + Math.random() * 2.6;
+        }
+
+        const parallaxX = Math.sin(camYaw) * 28 + velYaw * 180;
+        const parallaxY = (camPitch - DEFAULT_PITCH) * 34;
+
+        meteorCtx.save();
+        meteorCtx.globalCompositeOperation = "lighter";
+
+        for (let i = meteors.length - 1; i >= 0; i--) {
+          const m = meteors[i];
+          const isHero = m.layer === "hero";
+          m.life += dt;
+          m.x += m.vx * dt;
+          m.y += m.vy * dt;
+
+          const progress = m.life / m.maxLife;
+          const fadeIn = smoothRange(0.0, isHero ? 0.15 : 0.18, progress);
+          const fadeOut = 1.0 - smoothRange(isHero ? 0.68 : 0.56, 1.0, progress);
+          m.alpha = m.maxAlpha * fadeIn * fadeOut;
+
+          const px = m.x + parallaxX * m.parallaxFactor;
+          const py = m.y + parallaxY * m.parallaxFactor;
+          const tx = px - m.dirX * m.length;
+          const ty = py - m.dirY * m.length;
+
+          if (m.alpha > 0.01) {
+            const grad = meteorCtx.createLinearGradient(px, py, tx, ty);
+            grad.addColorStop(0.0, "rgba(" + m.palette.head + "," + m.alpha.toFixed(3) + ")");
+            grad.addColorStop(isHero ? 0.22 : 0.3, "rgba(" + m.palette.mid + "," + (m.alpha * (isHero ? 0.65 : 0.48)).toFixed(3) + ")");
+            grad.addColorStop(0.68, "rgba(" + m.palette.tail + "," + (m.alpha * (isHero ? 0.22 : 0.14)).toFixed(3) + ")");
+            grad.addColorStop(1.0, "rgba(" + m.palette.tail + ",0)");
+
+            meteorCtx.strokeStyle = grad;
+            meteorCtx.lineWidth = m.thickness;
+            meteorCtx.lineCap = "round";
+            meteorCtx.beginPath();
+            meteorCtx.moveTo(px, py);
+            meteorCtx.lineTo(tx, ty);
+            meteorCtx.stroke();
+
+            if (isHero) {
+              const glowR = m.thickness * (prefersReducedMotion ? 2.2 : 3.4);
+              const headGrad = meteorCtx.createRadialGradient(px, py, 0, px, py, glowR);
+              headGrad.addColorStop(0.0, "rgba(" + m.palette.head + "," + Math.min(1, m.alpha * 1.1).toFixed(3) + ")");
+              headGrad.addColorStop(0.45, "rgba(" + m.palette.mid + "," + (m.alpha * 0.45).toFixed(3) + ")");
+              headGrad.addColorStop(1.0, "rgba(" + m.palette.tail + ",0)");
+              meteorCtx.fillStyle = headGrad;
+              meteorCtx.beginPath();
+              meteorCtx.arc(px, py, glowR, 0, Math.PI * 2);
+              meteorCtx.fill();
+            }
+          }
+
+          if (
+            m.life >= m.maxLife ||
+            tx > meteorCssW + 180 ||
+            ty > meteorCssH + 180
+          ) {
+            meteors.splice(i, 1);
+          }
+        }
+
+        meteorCtx.restore();
+      }
+
+      window.addEventListener("resize", resizeMeteorCanvas);
+      initMeteors();
 
       // ============================================================
       // Math Helpers
@@ -1739,6 +1971,7 @@
           lastTimestamp = now;
           simTime += dt;
 
+          renderMeteorShower(dt);
           renderTextParticles(simTime);
 
           camZoom += (targetZoom - camZoom) * Math.min(1, dt * 8.0);
@@ -1899,6 +2132,7 @@
           lastTimestamp = now;
           simTime += dt;
 
+          renderMeteorShower(dt);
           renderTextParticles(simTime);
 
           camZoom += (targetZoom - camZoom) * Math.min(1, dt * 8.0);
