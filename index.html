@@ -1,0 +1,1988 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>I made this flower for you.</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500;1,600;1,700&family=Noto+Sans+Thai:wght@300;400;500;600&display=swap" rel="stylesheet">
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #06040a;
+      background-image: radial-gradient(ellipse at 50% 44%, #120810 0%, #06040a 56%, #040306 100%);
+      font-family: "Noto Sans Thai", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: #f8e8ee;
+    }
+
+    #scene {
+      position: fixed;
+      inset: 0;
+      display: block;
+      width: 100vw;
+      height: 100vh;
+      z-index: 1;
+      cursor: grab;
+      touch-action: none;
+    }
+
+    #scene:active {
+      cursor: grabbing;
+    }
+
+    #text-canvas {
+      position: fixed;
+      inset: 0;
+      display: block;
+      width: 100vw;
+      height: 100vh;
+      z-index: 2;
+      pointer-events: none;
+    }
+
+    .glass-bar {
+      background: rgba(14, 10, 22, 0.58);
+      border: 1px solid rgba(255, 210, 228, 0.18);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      box-shadow: 0 10px 36px rgba(0, 0, 0, 0.65);
+    }
+
+    .btn-pill {
+      appearance: none;
+      border: 1px solid rgba(255, 210, 228, 0.18);
+      background: rgba(255, 215, 232, 0.08);
+      color: #fae8f0;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 500;
+      padding: 8px 15px;
+      border-radius: 999px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: background 0.2s ease, transform 0.15s ease, border-color 0.2s ease;
+      white-space: nowrap;
+    }
+
+    .btn-pill:hover {
+      background: rgba(245, 160, 192, 0.24);
+      border-color: rgba(255, 210, 228, 0.45);
+    }
+
+    .btn-pill:active {
+      transform: scale(0.95);
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, rgba(224, 92, 142, 0.48), rgba(148, 66, 118, 0.48));
+      border-color: rgba(255, 188, 216, 0.42);
+    }
+
+    .btn-primary:hover {
+      background: linear-gradient(135deg, rgba(238, 112, 162, 0.64), rgba(170, 82, 138, 0.64));
+    }
+
+    .control-footer {
+      padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+    }
+
+    @media (max-width: 540px) {
+      .btn-pill {
+        font-size: 12px;
+        padding: 7px 12px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <!-- Main full-viewport 3D bouquet canvas (WebGL 1 primary, Canvas 2D Z-buffer fallback) -->
+  <canvas id="scene"></canvas>
+
+  <!-- Dedicated HiDPI particle-assembled pink text overlay canvas -->
+  <canvas id="text-canvas"></canvas>
+
+  <!-- Bottom frosted-glass Thai control bar -->
+  <footer class="control-footer fixed bottom-0 left-1/2 -translate-x-1/2 z-10 flex flex-col items-center gap-1.5 w-full px-4 pointer-events-none">
+    <div class="glass-bar rounded-full px-2.5 py-1.5 flex items-center gap-2 pointer-events-auto" role="toolbar" aria-label="ตัวควบคุมช่อดอกไม้">
+      <button id="replayBtn" class="btn-pill btn-primary" type="button">
+        <span>↻</span>
+        <span>สร้างใหม่</span>
+      </button>
+      <button id="toggleRotateBtn" class="btn-pill" type="button">
+        <span id="rotateIcon">⏸</span>
+        <span id="rotateText">หยุดหมุน</span>
+      </button>
+      <button id="resetViewBtn" class="btn-pill" type="button">
+        <span>⌖</span>
+        <span>รีเซ็ตมุมกล้อง</span>
+      </button>
+    </div>
+    <p class="text-[11px] text-pink-100/50 tracking-wide text-center">
+      ลากเพื่อหมุน • เลื่อนเพื่อซูม • ดับเบิลคลิกเพื่อรีเซ็ต
+    </p>
+  </footer>
+
+  <script>
+    (function () {
+      "use strict";
+
+      // ============================================================
+      // DOM References & Shared State
+      // ============================================================
+      const canvas = document.getElementById("scene");
+      const textCanvas = document.getElementById("text-canvas");
+      const textCtx = textCanvas.getContext("2d");
+
+      const replayBtn = document.getElementById("replayBtn");
+      const toggleRotateBtn = document.getElementById("toggleRotateBtn");
+      const resetViewBtn = document.getElementById("resetViewBtn");
+      const rotateIcon = document.getElementById("rotateIcon");
+      const rotateText = document.getElementById("rotateText");
+
+      const GOLDEN = Math.PI * (3 - Math.sqrt(5));
+
+      let dpr = Math.min(window.devicePixelRatio || 1, 2);
+      let viewWidth = 1;
+      let viewHeight = 1;
+
+      const DEFAULT_YAW = 0.0;
+      const DEFAULT_PITCH = 0.22;
+      const DEFAULT_ZOOM = 1.0;
+
+      let camYaw = DEFAULT_YAW;
+      let camPitch = DEFAULT_PITCH;
+      let camZoom = DEFAULT_ZOOM;
+      let targetZoom = DEFAULT_ZOOM;
+      let autoRotate = true;
+
+      let isDragging = false;
+      let lastPointerX = 0;
+      let lastPointerY = 0;
+      let velYaw = 0;
+      let velPitch = 0;
+      let activePinchDist = null;
+      const activePointers = new Map();
+
+      let simTime = 0;
+      let lastTimestamp = performance.now();
+
+      // ============================================================
+      // Math Helpers
+      // ============================================================
+      function clampVal(v, lo, hi) {
+        return v < lo ? lo : v > hi ? hi : v;
+      }
+
+      function lerpVal(a, b, t) {
+        return a + (b - a) * t;
+      }
+
+      function smoothRange(e0, e1, x) {
+        const t = clampVal((x - e0) / (e1 - e0), 0, 1);
+        return t * t * (3 - 2 * t);
+      }
+
+      function normVec(v) {
+        const len = Math.hypot(v[0], v[1], v[2]) || 1;
+        return [v[0] / len, v[1] / len, v[2] / len];
+      }
+
+      function crossVec(a, b) {
+        return [
+          a[1] * b[2] - a[2] * b[1],
+          a[2] * b[0] - a[0] * b[2],
+          a[0] * b[1] - a[1] * b[0],
+        ];
+      }
+
+      function makeBasis(normal) {
+        const n = normVec(normal);
+        const up = Math.abs(n[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+        const u = normVec(crossVec(up, n));
+        const v = crossVec(n, u);
+        return { u, v, n };
+      }
+
+      function randGauss() {
+        let u = 0;
+        let v = 0;
+        while (u === 0) u = Math.random();
+        while (v === 0) v = Math.random();
+        return Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v);
+      }
+
+      function resetCamera() {
+        camYaw = DEFAULT_YAW;
+        camPitch = DEFAULT_PITCH;
+        targetZoom = DEFAULT_ZOOM;
+        velYaw = 0;
+        velPitch = 0;
+      }
+
+      // ============================================================
+      // Particle-Assembled Pink Text ("I made this flower for you.")
+      // Crisp Retina vector crossfade for sharp readability on phones
+      // ============================================================
+      const TEXT_SINGLE = "I made this flower for you.";
+      const TEXT_MOBILE_LINES = ["I made this flower", "for you."];
+      const textPalette = [
+        [255, 133, 179], // #ff85b3
+        [255, 172, 206],
+        [255, 209, 227], // #ffd1e3
+        [255, 240, 246], // #fff0f6
+      ];
+
+      let textParticles = [];
+      let textW = 1;
+      let textH = 1;
+      let textDpr = 1;
+      let textLayout = {
+        lines: [TEXT_SINGLE],
+        fontSize: 40,
+        fontWeight: 600,
+        centerX: 0,
+        lineYs: [80],
+        lineHeight: 48,
+      };
+
+      function getSafeAreaTop() {
+        const probe = document.createElement("div");
+        probe.style.cssText =
+          "position:fixed;top:0;height:env(safe-area-inset-top, 0px);pointer-events:none;visibility:hidden;";
+        document.body.appendChild(probe);
+        const val = probe.getBoundingClientRect().height || 0;
+        document.body.removeChild(probe);
+        return val;
+      }
+
+      function buildTextParticles() {
+        textDpr = Math.min(window.devicePixelRatio || 1, 3);
+        const cssW = window.innerWidth;
+        const cssH = window.innerHeight;
+        const isMobile = cssW < 640;
+
+        textW = Math.max(320, Math.round(cssW * textDpr));
+        textH = Math.max(320, Math.round(cssH * textDpr));
+        textCanvas.width = textW;
+        textCanvas.height = textH;
+        textCanvas.style.width = cssW + "px";
+        textCanvas.style.height = cssH + "px";
+
+        const lines = isMobile ? TEXT_MOBILE_LINES : [TEXT_SINGLE];
+        const fontSize = isMobile
+          ? Math.round(clampVal(cssW * 0.088, 28, 44))
+          : Math.round(clampVal(cssW * 0.045, 30, 52));
+        const fontWeight = isMobile ? 700 : 600;
+        const lineHeight = Math.round(fontSize * 1.18);
+
+        const safeTop = getSafeAreaTop();
+        const centerX = cssW * 0.5;
+        const topBase = isMobile
+          ? Math.max(safeTop + fontSize * 1.05, cssH * 0.09)
+          : Math.max(safeTop + fontSize * 1.15, clampVal(cssH * 0.11, 60, 102));
+
+        const lineYs = lines.map(function (_, idx) {
+          return topBase + idx * lineHeight;
+        });
+        textLayout = { lines, fontSize, fontWeight, centerX, lineYs, lineHeight };
+
+        const sampleScale = isMobile ? 2.0 : 1.5;
+        const offW = Math.max(16, Math.round(cssW * sampleScale));
+        const offH = Math.max(
+          16,
+          Math.round(Math.min(cssH, topBase + lines.length * lineHeight + fontSize * 1.3) * sampleScale)
+        );
+        const off = document.createElement("canvas");
+        off.width = offW;
+        off.height = offH;
+        const octx = off.getContext("2d");
+
+        octx.clearRect(0, 0, offW, offH);
+        octx.scale(sampleScale, sampleScale);
+        octx.font =
+          "italic " +
+          fontWeight +
+          " " +
+          fontSize +
+          'px "Cormorant Garamond", Georgia, "Times New Roman", serif';
+        octx.textAlign = "center";
+        octx.textBaseline = "middle";
+        octx.fillStyle = "#ffffff";
+
+        for (let i = 0; i < lines.length; i++) {
+          octx.fillText(lines[i], centerX, lineYs[i]);
+        }
+
+        const img = octx.getImageData(0, 0, offW, offH).data;
+        const step = 2;
+        const nextParticles = [];
+
+        const scanTop = Math.max(0, Math.floor((topBase - fontSize * 0.9) * sampleScale));
+        const scanBot = Math.min(offH, Math.ceil((lineYs[lineYs.length - 1] + fontSize * 0.9) * sampleScale));
+
+        for (let py = scanTop; py < scanBot; py += step) {
+          for (let px = 0; px < offW; px += step) {
+            const alpha = img[(py * offW + px) * 4 + 3];
+            if (alpha > 96) {
+              const x = px / sampleScale;
+              const y = py / sampleScale;
+              const xNorm = x / cssW;
+              const col = textPalette[Math.floor(Math.random() * textPalette.length)];
+              const sx = centerX + randGauss() * (cssW * 0.34);
+              const sy = topBase + randGauss() * (cssH * 0.12);
+              const delay = clampVal((xNorm - 0.08) * 0.6 + Math.random() * 0.16, 0, 0.7);
+              nextParticles.push({
+                tx: x,
+                ty: y,
+                sx: sx,
+                sy: sy,
+                r: col[0],
+                g: col[1],
+                b: col[2],
+                delay: delay,
+                phase: Math.random() * Math.PI * 2,
+                size: isMobile ? 0.62 + Math.random() * 0.42 : 0.72 + Math.random() * 0.48,
+              });
+            }
+          }
+        }
+        textParticles = nextParticles;
+      }
+
+      function renderTextParticles(t) {
+        const cssW = textW / textDpr;
+        const cssH = textH / textDpr;
+        textCtx.setTransform(textDpr, 0, 0, textDpr, 0, 0);
+        textCtx.clearRect(0, 0, cssW, cssH);
+
+        const buildT = t * 0.27;
+        const len = textParticles.length;
+        if (len === 0) return;
+
+        const settledAlpha = smoothRange(0.7, 1.0, buildT);
+        if (settledAlpha > 0.005) {
+          const { lines, fontSize, fontWeight, centerX, lineYs } = textLayout;
+          textCtx.save();
+          textCtx.font =
+            "italic " +
+            fontWeight +
+            " " +
+            fontSize +
+            'px "Cormorant Garamond", Georgia, "Times New Roman", serif';
+          textCtx.textAlign = "center";
+          textCtx.textBaseline = "middle";
+
+          const gradY0 = lineYs[0] - fontSize * 0.5;
+          const gradY1 = lineYs[lineYs.length - 1] + fontSize * 0.5;
+          const grad = textCtx.createLinearGradient(0, gradY0, 0, gradY1);
+          grad.addColorStop(0.0, "#fff0f6");
+          grad.addColorStop(0.55, "#ffd1e3");
+          grad.addColorStop(1.0, "#ff85b3");
+
+          textCtx.globalAlpha = settledAlpha * 0.96;
+          textCtx.shadowColor = "rgba(255, 133, 179, 0.55)";
+          textCtx.shadowBlur = fontSize * 0.3;
+          textCtx.fillStyle = grad;
+
+          for (let i = 0; i < lines.length; i++) {
+            textCtx.fillText(lines[i], centerX, lineYs[i]);
+          }
+          textCtx.restore();
+        }
+
+        const particleAlphaScale = lerpVal(1.0, 0.58, settledAlpha);
+        for (let i = 0; i < len; i++) {
+          const p = textParticles[i];
+          const rawT = clampVal((buildT - p.delay) / 0.45, 0, 1);
+          if (rawT <= 0.0) continue;
+          const easeT = rawT * rawT * (3 - 2 * rawT);
+
+          const x = lerpVal(p.sx, p.tx, easeT);
+          const y = lerpVal(p.sy, p.ty, easeT);
+          const shimmer = 0.78 + 0.22 * Math.sin(t * 2.8 + p.phase);
+          const alpha = clampVal(smoothRange(0.0, 0.22, rawT) * shimmer * particleAlphaScale, 0, 1);
+
+          textCtx.fillStyle =
+            "rgba(" + p.r + "," + p.g + "," + p.b + "," + alpha.toFixed(3) + ")";
+          textCtx.beginPath();
+          textCtx.arc(x, y, p.size * (0.85 + 0.18 * shimmer), 0, Math.PI * 2);
+          textCtx.fill();
+        }
+      }
+
+      window.addEventListener("resize", buildTextParticles);
+      buildTextParticles();
+      if (document.fonts && document.fonts.ready) {
+        document.fonts.ready.then(buildTextParticles);
+      }
+
+      // ============================================================
+      // Pointer & Touch Controls
+      // ============================================================
+      canvas.addEventListener("pointerdown", function (e) {
+        try {
+          canvas.setPointerCapture(e.pointerId);
+        } catch (err) {
+          // Ignore environments that restrict pointer capture
+        }
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (activePointers.size === 1) {
+          isDragging = true;
+          lastPointerX = e.clientX;
+          lastPointerY = e.clientY;
+          velYaw = 0;
+          velPitch = 0;
+        } else if (activePointers.size === 2) {
+          isDragging = false;
+          const pts = Array.from(activePointers.values());
+          activePinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        }
+      });
+
+      canvas.addEventListener("pointermove", function (e) {
+        if (!activePointers.has(e.pointerId)) return;
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+        if (activePointers.size === 1 && isDragging) {
+          const dx = e.clientX - lastPointerX;
+          const dy = e.clientY - lastPointerY;
+          lastPointerX = e.clientX;
+          lastPointerY = e.clientY;
+          velYaw = dx * 0.0075;
+          velPitch = dy * 0.0058;
+          camYaw += velYaw;
+          camPitch = clampVal(camPitch + velPitch, -0.78, 1.15);
+        } else if (activePointers.size === 2 && activePinchDist) {
+          const pts = Array.from(activePointers.values());
+          const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+          targetZoom = clampVal(targetZoom * (d / activePinchDist), 0.55, 2.75);
+          activePinchDist = d;
+        }
+      });
+
+      function onPointerUp(e) {
+        activePointers.delete(e.pointerId);
+        if (activePointers.size < 2) activePinchDist = null;
+        if (activePointers.size === 0) isDragging = false;
+      }
+
+      canvas.addEventListener("pointerup", onPointerUp);
+      canvas.addEventListener("pointercancel", onPointerUp);
+
+      canvas.addEventListener(
+        "wheel",
+        function (e) {
+          e.preventDefault();
+          targetZoom = clampVal(targetZoom - e.deltaY * 0.001, 0.55, 2.75);
+        },
+        { passive: false }
+      );
+
+      canvas.addEventListener("dblclick", resetCamera);
+
+      replayBtn.addEventListener("click", function () {
+        simTime = 0;
+      });
+
+      toggleRotateBtn.addEventListener("click", function () {
+        autoRotate = !autoRotate;
+        rotateIcon.textContent = autoRotate ? "⏸" : "▶";
+        rotateText.textContent = autoRotate ? "หยุดหมุน" : "หมุนต่อ";
+      });
+
+      resetViewBtn.addEventListener("click", resetCamera);
+
+      // ============================================================
+      // Primary Engine: Raw WebGL 1 (Safe GLSL ES 1.00 Identifiers)
+      // ============================================================
+      function tryInitWebGL() {
+        let gl = null;
+        try {
+          gl =
+            canvas.getContext("webgl", {
+              antialias: true,
+              alpha: true,
+              depth: true,
+              premultipliedAlpha: false,
+              powerPreference: "high-performance",
+            }) ||
+            canvas.getContext("experimental-webgl", {
+              antialias: true,
+              alpha: true,
+              depth: true,
+              premultipliedAlpha: false,
+            });
+        } catch (err) {
+          return null;
+        }
+        if (!gl) return null;
+
+        try {
+          const bouquetVertSrc = [
+            "precision highp float;",
+            "attribute vec3 aTarget;",
+            "attribute vec3 aScatter;",
+            "attribute vec3 aColor;",
+            "attribute vec3 aMeta;",
+            "uniform float uBuildTime;",
+            "uniform float uClock;",
+            "uniform float uRotY;",
+            "uniform float uRotX;",
+            "uniform float uZoom;",
+            "uniform float uAspect;",
+            "uniform float uDpr;",
+            "uniform float uDotSize;",
+            "uniform float uRefDist;",
+            "uniform float uWorldScale;",
+            "varying vec3 vColor;",
+            "varying float vAlpha;",
+            "void main() {",
+            "  float aDelay = aMeta.x;",
+            "  float sizeMul = aMeta.y;",
+            "  float rawT = clamp((uBuildTime - aDelay) / 0.34, 0.0, 1.0);",
+            "  float easeT = rawT * rawT * (3.0 - 2.0 * rawT);",
+            "  float twist = (1.0 - easeT) * (2.4 + aDelay * 1.4);",
+            "  float ct = cos(twist);",
+            "  float st = sin(twist);",
+            "  vec3 swirlPos = vec3(",
+            "    aScatter.x * ct - aScatter.z * st,",
+            "    aScatter.y,",
+            "    aScatter.x * st + aScatter.z * ct",
+            "  );",
+            "  vec3 curPos = mix(swirlPos, aTarget, easeT);",
+            "  curPos *= (1.0 + 0.005 * sin(uClock * 1.4 + aTarget.y * 1.1) * easeT);",
+            "  float cy = cos(uRotY);",
+            "  float sy = sin(uRotY);",
+            "  float cx = cos(uRotX);",
+            "  float sx = sin(uRotX);",
+            "  vec3 rotPosY = vec3(",
+            "    curPos.x * cy + curPos.z * sy,",
+            "    curPos.y,",
+            "    -curPos.x * sy + curPos.z * cy",
+            "  );",
+            "  vec3 viewPos = vec3(",
+            "    rotPosY.x,",
+            "    rotPosY.y * cx - rotPosY.z * sx,",
+            "    rotPosY.y * sx + rotPosY.z * cx",
+            "  );",
+            "  float camDist = 5.0;",
+            "  float depthVal = camDist - viewPos.z;",
+            "  float invD = uRefDist / max(depthVal, 0.8);",
+            "  float ndcX = (viewPos.x * uWorldScale * uZoom * invD) / uAspect;",
+            "  float ndcY = (viewPos.y + 0.04) * uWorldScale * uZoom * invD;",
+            "  float ndcZ = clamp((depthVal - 1.2) / 9.0, -0.98, 0.98);",
+            "  gl_Position = vec4(ndcX, ndcY, ndcZ, 1.0);",
+            "  float shadeD = clamp(1.08 - (depthVal - 4.0) * 0.16, 0.58, 1.12);",
+            "  float glowB = 0.65 + 0.35 * easeT;",
+            "  vColor = clamp(aColor * shadeD * glowB, 0.0, 1.0);",
+            "  vAlpha = smoothstep(0.0, 0.16, rawT);",
+            "  float ptPx = uDpr * (uDotSize * invD) * sizeMul * (0.90 + 0.22 * uZoom);",
+            "  gl_PointSize = clamp(ptPx, 1.4 * uDpr, 3.2 * uDpr);",
+            "}",
+          ].join("\n");
+
+          const butterflyVertSrc = [
+            "precision highp float;",
+            "attribute vec3 aTarget;",
+            "attribute vec3 aColor;",
+            "attribute vec3 aMeta;",
+            "uniform float uClock;",
+            "uniform float uFade;",
+            "uniform float uRotY;",
+            "uniform float uRotX;",
+            "uniform float uZoom;",
+            "uniform float uAspect;",
+            "uniform float uDpr;",
+            "uniform float uDotSize;",
+            "uniform float uRefDist;",
+            "uniform float uWorldScale;",
+            "uniform vec3 uObjPos;",
+            "uniform float uObjYaw;",
+            "uniform float uObjPitch;",
+            "uniform float uFlap;",
+            "varying vec3 vColor;",
+            "varying float vAlpha;",
+            "void main() {",
+            "  float kind = aMeta.z;",
+            "  float sizeMul = aMeta.y;",
+            "  vec3 wPos = aTarget;",
+            "  if (kind > 0.5 && kind < 2.5) {",
+            "    float cF = cos(uFlap);",
+            "    float sF = sin(uFlap);",
+            "    wPos.x = aTarget.x * cF;",
+            "    wPos.z = aTarget.z + abs(aTarget.x) * sF;",
+            "  }",
+            "  float bp = cos(uObjPitch);",
+            "  float bps = sin(uObjPitch);",
+            "  vec3 pitched = vec3(",
+            "    wPos.x,",
+            "    wPos.y * bp - wPos.z * bps,",
+            "    wPos.y * bps + wPos.z * bp",
+            "  );",
+            "  float by = cos(uObjYaw);",
+            "  float bys = sin(uObjYaw);",
+            "  vec3 worldP = vec3(",
+            "    pitched.x * by + pitched.z * bys,",
+            "    pitched.y,",
+            "    -pitched.x * bys + pitched.z * by",
+            "  ) + uObjPos;",
+            "  float cy = cos(uRotY);",
+            "  float sy = sin(uRotY);",
+            "  float cx = cos(uRotX);",
+            "  float sx = sin(uRotX);",
+            "  vec3 rotPosY = vec3(",
+            "    worldP.x * cy + worldP.z * sy,",
+            "    worldP.y,",
+            "    -worldP.x * sy + worldP.z * cy",
+            "  );",
+            "  vec3 viewPos = vec3(",
+            "    rotPosY.x,",
+            "    rotPosY.y * cx - rotPosY.z * sx,",
+            "    rotPosY.y * sx + rotPosY.z * cx",
+            "  );",
+            "  float camDist = 5.0;",
+            "  float depthVal = camDist - viewPos.z;",
+            "  float invD = uRefDist / max(depthVal, 0.8);",
+            "  float ndcX = (viewPos.x * uWorldScale * uZoom * invD) / uAspect;",
+            "  float ndcY = (viewPos.y + 0.04) * uWorldScale * uZoom * invD;",
+            "  float ndcZ = clamp((depthVal - 1.2) / 9.0, -0.98, 0.98);",
+            "  gl_Position = vec4(ndcX, ndcY, ndcZ, 1.0);",
+            "  float shimmer = 0.94 + 0.16 * sin(uClock * 9.0 + aTarget.x * 18.0);",
+            "  vColor = clamp(aColor * shimmer, 0.0, 1.0);",
+            "  vAlpha = uFade;",
+            "  float ptPx = uDpr * (uDotSize * invD) * sizeMul * (0.92 + 0.2 * uZoom);",
+            "  gl_PointSize = clamp(ptPx, 1.5 * uDpr, 3.0 * uDpr);",
+            "}",
+          ].join("\n");
+
+          const circleFragSrc = [
+            "#ifdef GL_FRAGMENT_PRECISION_HIGH",
+            "precision highp float;",
+            "#else",
+            "precision mediump float;",
+            "#endif",
+            "varying vec3 vColor;",
+            "varying float vAlpha;",
+            "void main() {",
+            "  if (length(gl_PointCoord - 0.5) > 0.5 || vAlpha < 0.08) discard;",
+            "  gl_FragColor = vec4(vColor, vAlpha);",
+            "}",
+          ].join("\n");
+
+          function compileOne(type, src) {
+            const sh = gl.createShader(type);
+            if (!sh) return null;
+            gl.shaderSource(sh, src);
+            gl.compileShader(sh);
+            if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+              gl.deleteShader(sh);
+              return null;
+            }
+            return sh;
+          }
+
+          function linkOne(vsSrc, fsSrc) {
+            const vs = compileOne(gl.VERTEX_SHADER, vsSrc);
+            const fs = compileOne(gl.FRAGMENT_SHADER, fsSrc);
+            if (!vs || !fs) return null;
+            const prog = gl.createProgram();
+            if (!prog) return null;
+            gl.attachShader(prog, vs);
+            gl.attachShader(prog, fs);
+            gl.linkProgram(prog);
+            if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+              gl.deleteProgram(prog);
+              return null;
+            }
+            return prog;
+          }
+
+          const bouquetProg = linkOne(bouquetVertSrc, circleFragSrc);
+          const butterflyProg = linkOne(butterflyVertSrc, circleFragSrc);
+          if (!bouquetProg || !butterflyProg) return null;
+
+          return { gl: gl, bouquetProg: bouquetProg, butterflyProg: butterflyProg };
+        } catch (err) {
+          return null;
+        }
+      }
+
+      const glEnv = tryInitWebGL();
+      const useWebGL = Boolean(glEnv);
+
+      // ============================================================
+      // Parametric Wrapping Paper Cone & Strict Foliage Containment
+      // ============================================================
+      const Y_WAIST = -0.45;
+      const Y_SKIRT_BOT = -1.25;
+      const Y_TOP_BASE = 0.72;
+      const R_WAIST = 0.16;
+      const R_TOP_INNER = 1.38;
+
+      function innerConeRadius(y) {
+        const t = clampVal((y - Y_WAIST) / (Y_TOP_BASE - Y_WAIST), 0, 1);
+        return R_WAIST + (R_TOP_INNER - R_WAIST) * Math.pow(t, 0.85);
+      }
+
+      function innerConeMaxDip(y) {
+        const t = clampVal((y - Y_WAIST) / (Y_TOP_BASE - Y_WAIST), 0, 1);
+        return 0.11 * Math.pow(t, 1.08) + 0.06 * t;
+      }
+
+      function isInsideSafeBouquetInterior(x, y, z) {
+        if (y < 0.08) return false;
+        if (y <= Y_TOP_BASE) {
+          const rMax = Math.max(0, (innerConeRadius(y) - innerConeMaxDip(y)) * 0.76);
+          if (Math.hypot(x, z) > rMax) return false;
+        }
+        return true;
+      }
+
+      // ============================================================
+      // High-Density 3D Bouquet Procedural Geometry
+      // ============================================================
+      const densityScale = useWebGL ? 1.0 : 0.65;
+      const MAX_PTS = useWebGL ? 1550000 : 720000;
+
+      const bTarget = new Float32Array(MAX_PTS * 3);
+      const bScatter = new Float32Array(MAX_PTS * 3);
+      const bColor = new Float32Array(MAX_PTS * 3);
+      const bColByte = new Uint8Array(MAX_PTS * 3);
+      const bMeta = new Float32Array(MAX_PTS * 3);
+      let bCount = 0;
+
+      function pushDot(x, y, z, r, g, b, delay, sizeMul) {
+        if (bCount >= MAX_PTS) return;
+        const i3 = bCount * 3;
+        bTarget[i3] = x;
+        bTarget[i3 + 1] = y;
+        bTarget[i3 + 2] = z;
+
+        const rad = 1.6 + Math.random() * 2.5;
+        const ang = Math.random() * Math.PI * 2;
+        bScatter[i3] = Math.cos(ang) * rad + randGauss() * 0.55;
+        bScatter[i3 + 1] = randGauss() * 1.9;
+        bScatter[i3 + 2] = Math.sin(ang) * rad + randGauss() * 0.55;
+
+        const cr = clampVal(r, 0, 255);
+        const cg = clampVal(g, 0, 255);
+        const cb = clampVal(b, 0, 255);
+        bColor[i3] = cr / 255;
+        bColor[i3 + 1] = cg / 255;
+        bColor[i3 + 2] = cb / 255;
+        bColByte[i3] = cr;
+        bColByte[i3 + 1] = cg;
+        bColByte[i3 + 2] = cb;
+
+        bMeta[i3] = delay;
+        bMeta[i3 + 1] = sizeMul || 1.0;
+        bMeta[i3 + 2] = 0.0;
+        bCount++;
+      }
+
+      function scaledCount(n) {
+        return Math.max(10, Math.round(n * densityScale));
+      }
+
+      // 1. 4-Layer Wrapping Paper Cone (Balanced micro-dot fan, folds & waist)
+      function buildWrappingPaper() {
+        const paperDark = [91, 51, 65];
+        const paperMid = [148, 96, 114];
+        const paperLight = [206, 150, 168];
+        const rimCol = [247, 220, 229];
+
+        const layers = [
+          { yTop: 0.72, rTop: 1.38, foldAmp: 0.11, lobes: 7, backLift: 0.42, nPhi: 540, nT: 145, dBase: 0.02 },
+          { yTop: 0.90, rTop: 1.56, foldAmp: 0.14, lobes: 8, backLift: 0.56, nPhi: 580, nT: 152, dBase: 0.05 },
+          { yTop: 1.08, rTop: 1.74, foldAmp: 0.17, lobes: 9, backLift: 0.70, nPhi: 620, nT: 158, dBase: 0.08 },
+          { yTop: 1.24, rTop: 1.92, foldAmp: 0.20, lobes: 10, backLift: 0.84, nPhi: 660, nT: 165, dBase: 0.11 },
+        ];
+
+        layers.forEach(function (L, li) {
+          const nPhi = Math.max(200, Math.round(L.nPhi * densityScale));
+          const nT = Math.max(70, Math.round(L.nT * densityScale));
+
+          for (let ip = 0; ip < nPhi; ip++) {
+            for (let it = 0; it < nT; it++) {
+              const phi = ((ip + Math.random()) / nPhi) * Math.PI * 2;
+              // Bias slightly toward outer fluted fan while keeping waist dense
+              const uT = (it + Math.random()) / nT;
+              const t = Math.pow(uT, 0.88);
+
+              const phase = phi * L.lobes + li * 0.72;
+              const foldWave = Math.sin(phase) * L.foldAmp * Math.pow(t, 1.08);
+              const scrunch = Math.sin(phi * 3.0 + li * 0.4) * 0.06 * t;
+              const r = R_WAIST + (L.rTop - R_WAIST) * Math.pow(t, 0.85) + foldWave + scrunch;
+
+              const backRise = Math.max(0, -Math.cos(phi)) * L.backLift * Math.pow(t, 1.35);
+              const scallop = Math.abs(Math.sin(phi * (L.lobes - 1) * 0.5 + li)) * 0.08 * Math.pow(t, 1.8);
+              const y = Y_WAIST + (L.yTop - Y_WAIST) * t + backRise + scallop;
+
+              const x = r * Math.sin(phi);
+              const z = r * Math.cos(phi);
+
+              const creaseSlope = Math.cos(phase);
+              const frontLight = Math.cos(phi) * 0.5 + 0.5;
+              const shade = clampVal(0.22 + 0.54 * t + 0.2 * creaseSlope + 0.15 * frontLight, 0, 1);
+
+              let cr, cg, cb;
+              if (shade < 0.55) {
+                const k = shade / 0.55;
+                cr = lerpVal(paperDark[0], paperMid[0], k);
+                cg = lerpVal(paperDark[1], paperMid[1], k);
+                cb = lerpVal(paperDark[2], paperMid[2], k);
+              } else {
+                const k = (shade - 0.55) / 0.45;
+                cr = lerpVal(paperMid[0], paperLight[0], k);
+                cg = lerpVal(paperMid[1], paperLight[1], k);
+                cb = lerpVal(paperMid[2], paperLight[2], k);
+              }
+
+              // Subtle micro-thickness micro-dots inside folds so valleys never look peppered
+              const thickJitter = (Math.random() - 0.5) * 0.014 * (0.35 + 0.65 * t);
+              const radOff = Math.sin(phase) * thickJitter;
+              const yOff = (Math.random() - 0.5) * 0.008;
+
+              if (t > 0.968) {
+                const rimBlend = smoothRange(0.968, 1.0, t);
+                cr = lerpVal(cr, rimCol[0], rimBlend);
+                cg = lerpVal(cg, rimCol[1], rimBlend);
+                cb = lerpVal(cb, rimCol[2], rimBlend);
+              }
+
+              pushDot(
+                (r + radOff) * Math.sin(phi),
+                y + yOff,
+                (r + radOff) * Math.cos(phi),
+                cr,
+                cg,
+                cb,
+                L.dBase + t * 0.16,
+                t > 0.97 ? 1.02 : 0.98
+              );
+            }
+          }
+
+          // Balanced fill pass on the upper outer fluted skirt (t in [0.44, 1.0])
+          const extraPhi = Math.max(160, Math.round(400 * densityScale));
+          const extraT = Math.max(42, Math.round(92 * densityScale));
+          for (let ip = 0; ip < extraPhi; ip++) {
+            for (let it = 0; it < extraT; it++) {
+              const phi = ((ip + Math.random()) / extraPhi) * Math.PI * 2;
+              const t = 0.44 + 0.56 * ((it + Math.random()) / extraT);
+              const phase = phi * L.lobes + li * 0.72;
+              const foldWave = Math.sin(phase) * L.foldAmp * Math.pow(t, 1.08);
+              const scrunch = Math.sin(phi * 3.0 + li * 0.4) * 0.06 * t;
+              const r = R_WAIST + (L.rTop - R_WAIST) * Math.pow(t, 0.85) + foldWave + scrunch;
+              const backRise = Math.max(0, -Math.cos(phi)) * L.backLift * Math.pow(t, 1.35);
+              const scallop = Math.abs(Math.sin(phi * (L.lobes - 1) * 0.5 + li)) * 0.08 * Math.pow(t, 1.8);
+              const y = Y_WAIST + (L.yTop - Y_WAIST) * t + backRise + scallop;
+              const shade = clampVal(0.26 + 0.52 * t + 0.18 * Math.cos(phase) + 0.14 * (Math.cos(phi) * 0.5 + 0.5), 0, 1);
+              const cr = lerpVal(paperMid[0], paperLight[0], shade);
+              const cg = lerpVal(paperMid[1], paperLight[1], shade);
+              const cb = lerpVal(paperMid[2], paperLight[2], shade);
+              pushDot(
+                r * Math.sin(phi) + (Math.random() - 0.5) * 0.008,
+                y + (Math.random() - 0.5) * 0.008,
+                r * Math.cos(phi) + (Math.random() - 0.5) * 0.008,
+                cr,
+                cg,
+                cb,
+                L.dBase + t * 0.16,
+                0.96
+              );
+            }
+          }
+
+          // Crisp rim highlight line
+          const rimPts = Math.max(560, Math.round(1650 * densityScale));
+          for (let i = 0; i < rimPts; i++) {
+            const phi = (i / rimPts) * Math.PI * 2;
+            const phase = phi * L.lobes + li * 0.72;
+            const r = R_WAIST + (L.rTop - R_WAIST) + Math.sin(phase) * L.foldAmp + Math.sin(phi * 3.0 + li * 0.4) * 0.06;
+            const backRise = Math.max(0, -Math.cos(phi)) * L.backLift;
+            const scallop = Math.abs(Math.sin(phi * (L.lobes - 1) * 0.5 + li)) * 0.08;
+            const y = L.yTop + backRise + scallop;
+            pushDot(r * Math.sin(phi), y, r * Math.cos(phi), rimCol[0], rimCol[1], rimCol[2], L.dBase + 0.17, 1.02);
+          }
+        });
+
+        // Balanced waist collar & lower skirt cone
+        const sPhi = Math.max(200, Math.round(430 * densityScale));
+        const sT = Math.max(55, Math.round(115 * densityScale));
+        for (let ip = 0; ip < sPhi; ip++) {
+          for (let it = 0; it < sT; it++) {
+            const phi = ((ip + Math.random()) / sPhi) * Math.PI * 2;
+            const t = (it + Math.random()) / sT;
+            const y = lerpVal(Y_SKIRT_BOT, Y_WAIST, t);
+            const rBase = lerpVal(0.46, R_WAIST, t * t);
+            const fold = Math.sin(phi * 6.0) * 0.055 * (1 - t);
+            const r = rBase + fold;
+            const shade = clampVal(0.18 + 0.58 * t + 0.2 * Math.cos(phi * 6.0) + 0.14 * Math.cos(phi), 0, 1);
+            pushDot(
+              r * Math.sin(phi),
+              y,
+              r * Math.cos(phi),
+              lerpVal(paperDark[0], paperLight[0], shade),
+              lerpVal(paperDark[1], paperLight[1], shade),
+              lerpVal(paperDark[2], paperLight[2], shade),
+              0.01 + t * 0.08,
+              0.96
+            );
+          }
+        }
+      }
+
+      // 2. Double-Layered Satin Bow tied at the waist
+      function buildSatinBow() {
+        const shadow = [185, 130, 148];
+        const satin = [245, 225, 232];
+        const sheenC = [255, 246, 250];
+        const cx = 0.0;
+        const cy = -0.44;
+        const cz = 0.28;
+
+        for (let layer = 0; layer < 2; layer++) {
+          const spanX = layer === 0 ? 0.44 : 0.31;
+          const spanY = layer === 0 ? 0.175 : 0.125;
+          const zShift = layer === 0 ? 0.0 : 0.095;
+          const tiltY = layer === 0 ? 0.04 : -0.11;
+
+          const sides = [-1, 1];
+          for (let s = 0; s < sides.length; s++) {
+            const side = sides[s];
+            const nu = useWebGL ? 105 : 64;
+            const nv = useWebGL ? 42 : 26;
+            for (let iu = 0; iu < nu; iu++) {
+              for (let iv = 0; iv < nv; iv++) {
+                const u = ((iu + Math.random()) / nu) * Math.PI;
+                const v = -1 + (2 * (iv + Math.random())) / nv;
+                const su = Math.sin(u);
+                const lx = side * (0.04 + spanX * su);
+                const ly = spanY * su * v + tiltY * su + 0.03 * Math.sin(u * 2);
+                const lz = zShift + 0.14 * su * (1 - 0.42 * v * v) + (Math.random() - 0.5) * 0.004;
+                const sh = smoothRange(-0.1, 0.95, su * (1 - Math.abs(v) * 0.52));
+                const r = sh < 0.6 ? lerpVal(shadow[0], satin[0], sh / 0.6) : lerpVal(satin[0], sheenC[0], (sh - 0.6) / 0.4);
+                const g = sh < 0.6 ? lerpVal(shadow[1], satin[1], sh / 0.6) : lerpVal(satin[1], sheenC[1], (sh - 0.6) / 0.4);
+                const b = sh < 0.6 ? lerpVal(shadow[2], satin[2], sh / 0.6) : lerpVal(satin[2], sheenC[2], (sh - 0.6) / 0.4);
+                pushDot(cx + lx, cy + ly, cz + lz, r, g, b, 0.18 + su * 0.06, 0.88);
+              }
+            }
+          }
+        }
+
+        const tails = [
+          { side: -1, spread: 0.34, len: 0.78, zOff: 0.02, width: 0.055, phase: 0.0 },
+          { side: 1, spread: 0.34, len: 0.78, zOff: 0.02, width: 0.055, phase: 0.5 },
+          { side: -1, spread: 0.17, len: 0.62, zOff: 0.08, width: 0.045, phase: 1.3 },
+          { side: 1, spread: 0.17, len: 0.62, zOff: 0.08, width: 0.045, phase: 1.9 },
+        ];
+        tails.forEach(function (T) {
+          const nt = useWebGL ? 130 : 78;
+          const nw = useWebGL ? 34 : 20;
+          for (let it = 0; it < nt; it++) {
+            for (let iw = 0; iw < nw; iw++) {
+              const t = (it + Math.random()) / nt;
+              const w = -1 + (2 * (iw + Math.random())) / nw;
+              const rx =
+                T.side * (0.038 + T.spread * Math.pow(t, 1.08) + 0.045 * Math.sin(t * 6.0 + T.phase)) +
+                w * T.width;
+              const ry = -T.len * t;
+              const rz = T.zOff + 0.07 * Math.sin(t * Math.PI * 1.15) + (Math.random() - 0.5) * 0.004;
+              const sh = clampVal(0.76 - 0.35 * t + 0.12 * Math.sin(t * 8 + T.phase), 0, 1);
+              pushDot(
+                cx + rx,
+                cy + ry,
+                cz + rz,
+                lerpVal(shadow[0], sheenC[0], sh),
+                lerpVal(shadow[1], sheenC[1], sh),
+                lerpVal(shadow[2], sheenC[2], sh),
+                0.21 + t * 0.06,
+                0.88
+              );
+            }
+          }
+        });
+
+        const knU = useWebGL ? 72 : 44;
+        const knV = useWebGL ? 36 : 22;
+        for (let iu = 0; iu < knU; iu++) {
+          for (let iv = 0; iv < knV; iv++) {
+            const u = ((iu + Math.random()) / knU) * Math.PI * 2;
+            const v = -1 + (2 * (iv + Math.random())) / knV;
+            const nx = Math.cos(u);
+            const nz = Math.sin(u);
+            const sh = 0.5 + 0.5 * Math.max(0, nz);
+            pushDot(
+              cx + 0.09 * nx,
+              cy + 0.075 * v,
+              cz + 0.085 * nz + 0.055,
+              lerpVal(satin[0], sheenC[0], sh),
+              lerpVal(satin[1], sheenC[1], sh),
+              lerpVal(satin[2], sheenC[2], sh),
+              0.19,
+              0.9
+            );
+          }
+        }
+      }
+
+      // 3. Botanically Realistic 3D Hand-Tied Dutch-Spiral Flower Stems
+      // Trimmed flush / tucked inside the bottom rim of the wrapping paper skirt
+      function buildRealisticStems() {
+        const lightDir = normVec([0.45, 0.35, 0.82]);
+
+        function evalQuad(p0, p1, p2, t) {
+          const u = 1 - t;
+          return [
+            u * u * p0[0] + 2 * u * t * p1[0] + t * t * p2[0],
+            u * u * p0[1] + 2 * u * t * p1[1] + t * t * p2[1],
+            u * u * p0[2] + 2 * u * t * p1[2] + t * t * p2[2],
+          ];
+        }
+
+        function evalQuadTan(p0, p1, p2, t) {
+          const u = 1 - t;
+          return normVec([
+            2 * u * (p1[0] - p0[0]) + 2 * t * (p2[0] - p1[0]),
+            2 * u * (p1[1] - p0[1]) + 2 * t * (p2[1] - p1[1]),
+            2 * u * (p1[2] - p0[2]) + 2 * t * (p2[2] - p1[2]),
+          ]);
+        }
+
+        function isInsidePaperAtY(x, y, z) {
+          if (y >= Y_WAIST) {
+            if (y <= Y_TOP_BASE) {
+              const rMax = Math.max(0, (innerConeRadius(y) - innerConeMaxDip(y)) * 0.76);
+              if (Math.hypot(x, z) > rMax) return false;
+            }
+            return true;
+          }
+          if (y >= Y_SKIRT_BOT) {
+            const k = clampVal((y - Y_SKIRT_BOT) / (Y_WAIST - Y_SKIRT_BOT), 0, 1);
+            const rSkirt = lerpVal(0.46, R_WAIST, k * k);
+            const rMax = Math.max(0.08, (rSkirt - 0.05) * 0.85);
+            return Math.hypot(x, z) <= rMax;
+          }
+          return true;
+        }
+
+        const stemSpecs = [];
+
+        lilyDefs.forEach(function (l, idx) {
+          stemSpecs.push({
+            type: "lily",
+            top: [l.p[0], l.p[1] - 0.08, l.p[2]],
+            rad: 0.022 + (idx % 3) * 0.002,
+            trimOffset: 0.02 + (idx % 4) * 0.015,
+            hueShift: (Math.random() - 0.5) * 0.14,
+            hasThorns: false,
+            nodeTs: [0.34 + (idx % 2) * 0.12, 0.72 - (idx % 3) * 0.07],
+          });
+        });
+
+        const roseIndices = [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 21, 24, 27, 30, 32, 34];
+        roseIndices.forEach(function (ri, idx) {
+          const rd = roseDefs[ri % roseDefs.length];
+          stemSpecs.push({
+            type: "rose",
+            top: [rd.p[0], rd.p[1] - 0.06, rd.p[2]],
+            rad: 0.015 + (idx % 3) * 0.002,
+            trimOffset: 0.025 + (idx % 5) * 0.011,
+            hueShift: (Math.random() - 0.5) * 0.18,
+            hasThorns: idx % 2 === 0,
+            nodeTs: [0.36 + (idx % 3) * 0.11, 0.76],
+          });
+        });
+
+        for (let i = 0; i < 6; i++) {
+          const bc = bbCenters[(i * 3) % bbCenters.length];
+          stemSpecs.push({
+            type: "filler",
+            top: [bc[0] * 0.85, bc[1] - 0.05, bc[2] * 0.85],
+            rad: 0.009 + (i % 2) * 0.0025,
+            trimOffset: 0.03 + (i % 3) * 0.018,
+            hueShift: (Math.random() - 0.5) * 0.12,
+            hasThorns: false,
+            nodeTs: [0.52],
+          });
+        }
+
+        const segUpper = useWebGL ? 42 : 20;
+        const segLower = useWebGL ? 44 : 22;
+        const segCircLily = useWebGL ? 18 : 9;
+        const segCircRose = useWebGL ? 14 : 7;
+        const segCircFiller = useWebGL ? 10 : 5;
+        const capRings = useWebGL ? 6 : 3;
+
+        stemSpecs.forEach(function (st, sIdx) {
+          const topX = st.top[0];
+          const topY = st.top[1];
+          const topZ = st.top[2];
+          const topAng = Math.atan2(topX, topZ);
+          const spiralTwist = 0.45 + (sIdx % 3) * 0.05;
+          const waistAng = topAng + spiralTwist;
+          const waistRad = 0.025 + ((sIdx * 0.037) % 0.095);
+          const waistPt = [Math.sin(waistAng) * waistRad, Y_WAIST, Math.cos(waistAng) * waistRad];
+
+          const upperCtrl = [
+            lerpVal(topX, waistPt[0], 0.58) * 0.65,
+            lerpVal(topY, waistPt[1], 0.52),
+            lerpVal(topZ, waistPt[2], 0.58) * 0.65,
+          ];
+
+          const botAng = waistAng + 0.24;
+          const botRad = waistRad * 1.35 + 0.075 + (sIdx % 5) * 0.026;
+          const botY = clampVal(Y_SKIRT_BOT + st.trimOffset, Y_SKIRT_BOT + 0.02, Y_SKIRT_BOT + 0.07);
+          const botPt = [Math.sin(botAng) * botRad, botY, Math.cos(botAng) * botRad];
+          const lowerCtrl = [
+            lerpVal(waistPt[0], botPt[0], 0.45) * 0.88,
+            lerpVal(waistPt[1], botPt[1], 0.52),
+            lerpVal(waistPt[2], botPt[2], 0.45) * 0.88,
+          ];
+
+          const nCirc = st.type === "lily" ? segCircLily : st.type === "rose" ? segCircRose : segCircFiller;
+
+          const shadeDark = [17, 42 + st.hueShift * 30, 24];
+          const shadeMid = [32, 66 + st.hueShift * 42, 41];
+          const exposedLow = [42, 86 + st.hueShift * 50, 50];
+          const exposedHi = [73, 122 + st.hueShift * 55, 73];
+
+          function renderTubeSegment(p0, p1, p2, nSteps, isUpper) {
+            for (let ih = 0; ih < nSteps; ih++) {
+              const t = (ih + Math.random()) / nSteps;
+              const center = evalQuad(p0, p1, p2, t);
+              const tang = evalQuadTan(p0, p1, p2, t);
+              const basis = makeBasis(tang);
+              const uAx = basis.u;
+              const vAx = basis.v;
+
+              let nodeMul = 1.0;
+              let isNode = false;
+              if (!isUpper) {
+                for (let ni = 0; ni < st.nodeTs.length; ni++) {
+                  const dt = Math.abs(t - st.nodeTs[ni]);
+                  if (dt < 0.032) {
+                    const bump = 1.0 - dt / 0.032;
+                    nodeMul = Math.max(nodeMul, 1.0 + 0.28 * bump);
+                    if (dt < 0.018) isNode = true;
+                  }
+                }
+              }
+
+              const radialDist = Math.hypot(center[0], center[2]);
+              const aoCenter = clampVal(0.62 + radialDist * 1.4, 0.58, 1.0);
+              let yExpose = 0;
+              if (!isUpper) {
+                yExpose = smoothRange(Y_SKIRT_BOT + 0.14, Y_SKIRT_BOT + 0.01, center[1]);
+              }
+
+              for (let ic = 0; ic < nCirc; ic++) {
+                const phi = ((ic + Math.random()) / nCirc) * Math.PI * 2;
+                const cp = Math.cos(phi);
+                const sp = Math.sin(phi);
+                const nx = uAx[0] * cp + vAx[0] * sp;
+                const ny = uAx[1] * cp + vAx[1] * sp;
+                const nz = uAx[2] * cp + vAx[2] * sp;
+
+                const rr = st.rad * nodeMul;
+                const px = center[0] + nx * rr;
+                const py = center[1] + ny * rr;
+                const pz = center[2] + nz * rr;
+
+                if (py >= Y_SKIRT_BOT && !isInsidePaperAtY(px, py, pz)) continue;
+
+                const ndl = clampVal(nx * lightDir[0] + ny * lightDir[1] + nz * lightDir[2], 0, 1);
+                const lit = (0.34 + 0.66 * ndl) * aoCenter;
+
+                let r, g, b;
+                if (isNode) {
+                  r = 66 * lit;
+                  g = 72 * lit;
+                  b = 40 * lit;
+                } else if (isUpper) {
+                  r = lerpVal(shadeDark[0], shadeMid[0], lit);
+                  g = lerpVal(shadeDark[1], shadeMid[1], lit);
+                  b = lerpVal(shadeDark[2], shadeMid[2], lit);
+                } else {
+                  const baseR = lerpVal(shadeMid[0], exposedLow[0], yExpose);
+                  const baseG = lerpVal(shadeMid[1], exposedLow[1], yExpose);
+                  const baseB = lerpVal(shadeMid[2], exposedLow[2], yExpose);
+                  r = lerpVal(baseR, exposedHi[0], lit * yExpose + 0.15 * lit);
+                  g = lerpVal(baseG, exposedHi[1], lit * yExpose + 0.15 * lit);
+                  b = lerpVal(baseB, exposedHi[2], lit * yExpose + 0.15 * lit);
+                }
+
+                const delayT = isUpper ? 0.12 + (1 - t) * 0.14 : 0.04 + (1 - t) * 0.09;
+                pushDot(px, py, pz, r, g, b, delayT, 0.94);
+              }
+
+              if (st.hasThorns && !isUpper && center[1] < Y_SKIRT_BOT + 0.16 && ih % 14 === 5) {
+                const thPhi = sIdx * 1.9 + ih * 2.1;
+                const txDir = uAx[0] * Math.cos(thPhi) + vAx[0] * Math.sin(thPhi);
+                const tyDir = uAx[1] * Math.cos(thPhi) + vAx[1] * Math.sin(thPhi);
+                const tzDir = uAx[2] * Math.cos(thPhi) + vAx[2] * Math.sin(thPhi);
+                for (let tk = 0; tk < 5; tk++) {
+                  const tf = tk / 4;
+                  const out = st.rad + tf * 0.017;
+                  pushDot(
+                    center[0] + txDir * out,
+                    center[1] + tyDir * out - tf * 0.008,
+                    center[2] + tzDir * out,
+                    78, 56, 44,
+                    0.06, 0.82
+                  );
+                }
+              }
+            }
+          }
+
+          renderTubeSegment(st.top, upperCtrl, waistPt, segUpper, true);
+          renderTubeSegment(waistPt, lowerCtrl, botPt, segLower, false);
+
+          const endTan = evalQuadTan(waistPt, lowerCtrl, botPt, 1.0);
+          const endBasis = makeBasis(endTan);
+          const eu = endBasis.u;
+          const ev = endBasis.v;
+
+          for (let ir = 0; ir < capRings; ir++) {
+            const rFrac = (ir + 0.5) / capRings;
+            const ringPts = Math.max(4, Math.round(nCirc * rFrac));
+            for (let ic = 0; ic < ringPts; ic++) {
+              const phi = ((ic + Math.random()) / ringPts) * Math.PI * 2;
+              const rr = st.rad * rFrac;
+              const px = botPt[0] + (eu[0] * Math.cos(phi) + ev[0] * Math.sin(phi)) * rr;
+              const py = botPt[1] + (eu[1] * Math.cos(phi) + ev[1] * Math.sin(phi)) * rr;
+              const pz = botPt[2] + (eu[2] * Math.cos(phi) + ev[2] * Math.sin(phi)) * rr;
+
+              let r, g, b;
+              if (rFrac > 0.78) {
+                r = 34; g = 69; b = 41;
+              } else {
+                const pithT = 1.0 - rFrac / 0.78;
+                r = lerpVal(143, 196, pithT);
+                g = lerpVal(174, 213, pithT);
+                b = lerpVal(117, 173, pithT);
+              }
+              pushDot(px, py, pz, r, g, b, 0.03, 0.9);
+            }
+          }
+        });
+      }
+
+      // 4. Deep Emerald Inner Foliage Dome
+      function buildInnerFoliage() {
+        const domeCount = scaledCount(26000);
+        for (let i = 0; i < domeCount; i++) {
+          const u = Math.random();
+          const v = Math.random();
+          const theta = 2 * Math.PI * u;
+          const phi = Math.acos(2 * v - 1) * 0.58;
+          const rad = 0.34 + Math.random() * 0.32;
+          const x = rad * Math.sin(phi) * Math.cos(theta);
+          const y = 0.44 + rad * Math.cos(phi) * 0.56;
+          const z = rad * Math.sin(phi) * Math.sin(theta);
+          if (!isInsideSafeBouquetInterior(x, y, z)) continue;
+          const gMix = Math.random();
+          pushDot(
+            x,
+            y,
+            z,
+            lerpVal(13, 28, gMix),
+            lerpVal(38, 66, gMix),
+            lerpVal(22, 40, gMix),
+            0.22 + Math.random() * 0.06,
+            1.0
+          );
+        }
+      }
+
+      // 5. Outer Leaves
+      function buildLeaf(origin, direction, scale, dBase) {
+        const basis = makeBasis(direction);
+        const uAx = basis.u;
+        const vAx = basis.v;
+        const nAx = basis.n;
+        const darkG = [13, 38, 22];
+        const lightG = [46, 98, 52];
+        const ns = useWebGL ? 28 : 18;
+        const nw = useWebGL ? 17 : 12;
+
+        for (let is = 0; is < ns; is++) {
+          for (let iw = 0; iw < nw; iw++) {
+            const s = (is + Math.random()) / ns;
+            const w = -1 + (2 * (iw + Math.random())) / nw;
+            const arch = Math.sin(s * Math.PI);
+            const wid = scale * 0.24 * arch * (1.0 + 0.1 * Math.sin(s * Math.PI * 10)) * w;
+            const lift = scale * 0.12 * arch;
+            const px = origin[0] + nAx[0] * (scale * s) + uAx[0] * wid + vAx[0] * lift;
+            const py = origin[1] + nAx[1] * (scale * s) + uAx[1] * wid + vAx[1] * lift;
+            const pz = origin[2] + nAx[2] * (scale * s) + uAx[2] * wid + vAx[2] * lift;
+            if (!isInsideSafeBouquetInterior(px, py, pz)) continue;
+            pushDot(
+              px,
+              py,
+              pz,
+              lerpVal(darkG[0], lightG[0], s),
+              lerpVal(darkG[1], lightG[1], s),
+              lerpVal(darkG[2], lightG[2], s),
+              dBase,
+              0.94
+            );
+          }
+        }
+      }
+
+      // 6. Golden-Angle Roses
+      function buildRose(origin, normal, scale, dark, mid, light, petals, dBase) {
+        const basis = makeBasis(normal);
+        const uAx = basis.u;
+        const vAx = basis.v;
+        const nAx = basis.n;
+        const ns = useWebGL ? 13 : 9;
+        const nw = useWebGL ? 13 : 9;
+
+        for (let k = 0; k < petals; k++) {
+          const q = petals > 1 ? k / (petals - 1) : 0;
+          const ang = GOLDEN * k;
+          const ca = Math.cos(ang);
+          const sa = Math.sin(ang);
+          const radDir = [ca * uAx[0] + sa * vAx[0], ca * uAx[1] + sa * vAx[1], ca * uAx[2] + sa * vAx[2]];
+          const tanDir = [-sa * uAx[0] + ca * vAx[0], -sa * uAx[1] + ca * vAx[1], -sa * uAx[2] + ca * vAx[2]];
+
+          for (let is = 0; is < ns; is++) {
+            for (let iw = 0; iw < nw; iw++) {
+              const s = 0.04 + (0.96 * (is + Math.random())) / ns;
+              const w = -1 + (2 * (iw + Math.random())) / nw;
+
+              const curlOut = scale * (0.17 * s * s * q + 0.07 * Math.pow(s, 3));
+              const radius = scale * (0.07 + 0.89 * q) * (0.4 + 0.6 * s) + curlOut;
+              const heightP = scale * (0.5 * s - 0.22 * s * s * q - 0.06 * q);
+              const widthP = scale * (0.19 + 0.52 * q) * Math.sin(s * Math.PI * 0.72);
+              const tw = widthP * w;
+              const cupDip = -scale * 0.04 * w * w * q;
+
+              const px = origin[0] + radDir[0] * radius + tanDir[0] * tw + nAx[0] * (heightP + cupDip);
+              const py = origin[1] + radDir[1] * radius + tanDir[1] * tw + nAx[1] * (heightP + cupDip);
+              const pz = origin[2] + radDir[2] * radius + tanDir[2] * tw + nAx[2] * (heightP + cupDip);
+
+              const tone = clampVal(0.14 + 0.56 * s + 0.3 * q, 0, 1);
+              let r, g, b;
+              if (tone < 0.5) {
+                const t2 = tone * 2;
+                r = lerpVal(dark[0], mid[0], t2);
+                g = lerpVal(dark[1], mid[1], t2);
+                b = lerpVal(dark[2], mid[2], t2);
+              } else {
+                const t2 = (tone - 0.5) * 2;
+                r = lerpVal(mid[0], light[0], t2);
+                g = lerpVal(mid[1], light[1], t2);
+                b = lerpVal(mid[2], light[2], t2);
+              }
+              pushDot(px, py, pz, r, g, b, dBase + q * 0.14, s > 0.85 ? 1.04 : 0.96);
+            }
+          }
+        }
+      }
+
+      // 7. Stargazer Lilies
+      function buildLily(origin, normal, scale, dBase) {
+        const basis = makeBasis(normal);
+        const uAx = basis.u;
+        const vAx = basis.v;
+        const nAx = basis.n;
+        const throat = [126, 11, 58];
+        const magenta = [232, 61, 126];
+        const margin = [255, 226, 238];
+        const speckle = [104, 10, 42];
+        const ns = useWebGL ? 38 : 26;
+        const nw = useWebGL ? 24 : 16;
+
+        for (let k = 0; k < 6; k++) {
+          const ang = (k * Math.PI * 2) / 6 + 0.14;
+          const ca = Math.cos(ang);
+          const sa = Math.sin(ang);
+          const radDir = [ca * uAx[0] + sa * vAx[0], ca * uAx[1] + sa * vAx[1], ca * uAx[2] + sa * vAx[2]];
+          const tanDir = [-sa * uAx[0] + ca * vAx[0], -sa * uAx[1] + ca * vAx[1], -sa * uAx[2] + ca * vAx[2]];
+
+          for (let is = 0; is < ns; is++) {
+            for (let iw = 0; iw < nw; iw++) {
+              const s = (is + Math.random()) / ns;
+              const w = -1 + (2 * (iw + Math.random())) / nw;
+
+              const profile = Math.pow(Math.sin(s * Math.PI), 0.72);
+              const petalLen = scale * s;
+              const curl = scale * (0.3 * Math.sin(s * Math.PI * 0.82) - 0.28 * Math.pow(s, 2.5));
+              const petalWid = scale * 0.3 * profile * w;
+
+              const px = origin[0] + radDir[0] * petalLen + tanDir[0] * petalWid + nAx[0] * curl;
+              const py = origin[1] + radDir[1] * petalLen + tanDir[1] * petalWid + nAx[1] * curl;
+              const pz = origin[2] + radDir[2] * petalLen + tanDir[2] * petalWid + nAx[2] * curl;
+
+              const edgeAmt = Math.abs(w);
+              const colorT = clampVal(s * 0.72 + edgeAmt * 0.44, 0, 1);
+              let r, g, b;
+              if (colorT < 0.48) {
+                const t2 = colorT / 0.48;
+                r = lerpVal(throat[0], magenta[0], t2);
+                g = lerpVal(throat[1], magenta[1], t2);
+                b = lerpVal(throat[2], magenta[2], t2);
+              } else {
+                const t2 = (colorT - 0.48) / 0.52;
+                r = lerpVal(magenta[0], margin[0], t2);
+                g = lerpVal(magenta[1], margin[1], t2);
+                b = lerpVal(magenta[2], margin[2], t2);
+              }
+              if (s > 0.14 && s < 0.62 && edgeAmt < 0.46 && Math.random() < 0.24) {
+                r = speckle[0];
+                g = speckle[1];
+                b = speckle[2];
+              }
+              pushDot(px, py, pz, r, g, b, dBase + s * 0.08, 0.96);
+            }
+          }
+        }
+
+        for (let k = 0; k < 6; k++) {
+          const ang = (k * Math.PI * 2) / 6 + 0.35;
+          const radDir = [
+            Math.cos(ang) * uAx[0] + Math.sin(ang) * vAx[0],
+            Math.cos(ang) * uAx[1] + Math.sin(ang) * vAx[1],
+            Math.cos(ang) * uAx[2] + Math.sin(ang) * vAx[2],
+          ];
+          for (let it = 0; it < 32; it++) {
+            const t = (it + Math.random()) / 32;
+            const out = 0.15 * scale * t;
+            const up = 0.32 * scale * t;
+            const px = origin[0] + radDir[0] * out + nAx[0] * up;
+            const py = origin[1] + radDir[1] * out + nAx[1] * up;
+            const pz = origin[2] + radDir[2] * out + nAx[2] * up;
+            if (t > 0.84) {
+              pushDot(
+                px + (Math.random() - 0.5) * 0.018,
+                py + (Math.random() - 0.5) * 0.018,
+                pz + (Math.random() - 0.5) * 0.018,
+                Math.random() < 0.32 ? 120 : 252,
+                Math.random() < 0.32 ? 44 : 168,
+                Math.random() < 0.32 ? 16 : 34,
+                dBase + 0.09,
+                1.18
+              );
+            } else {
+              pushDot(px, py, pz, 250, 232, 210, dBase + 0.06, 0.9);
+            }
+          }
+        }
+      }
+
+      // 8. Baby's Breath
+      function buildBabysBreath(center, sprays, spread, dBase) {
+        const sCount = Math.max(8, Math.round(sprays * densityScale));
+        for (let i = 0; i < sCount; i++) {
+          const cx = center[0] + randGauss() * spread;
+          const cy = center[1] + randGauss() * spread * 0.72;
+          const cz = center[2] + randGauss() * spread;
+          for (let j = 0; j < 18; j++) {
+            const px = cx + (Math.random() - 0.5) * 0.048;
+            const py = cy + (Math.random() - 0.5) * 0.048;
+            const pz = cz + (Math.random() - 0.5) * 0.048;
+            if (py <= Y_TOP_BASE && !isInsideSafeBouquetInterior(px, py, pz)) continue;
+            const shade = 234 + Math.floor(Math.random() * 21);
+            pushDot(px, py, pz, shade, shade - 4, shade, dBase + Math.random() * 0.08, 0.92);
+          }
+        }
+      }
+
+      // ============================================================
+      // Assemble All Bouquet Data
+      // ============================================================
+      buildWrappingPaper();
+      buildSatinBow();
+      buildInnerFoliage();
+
+      for (let i = 0; i < 24; i++) {
+        const ang = (i / 24) * Math.PI * 2 + 0.1;
+        const rad = 0.52 + (i % 2) * 0.08;
+        buildLeaf(
+          [Math.sin(ang) * rad, 0.52 + (i % 3) * 0.04, Math.cos(ang) * rad],
+          [Math.sin(ang) * 0.5, 0.85, Math.cos(ang) * 0.5],
+          0.42 + (i % 2) * 0.05,
+          0.2 + (i % 4) * 0.02
+        );
+      }
+
+      const rosePalettes = [
+        { dk: [92, 13, 36], md: [217, 56, 107], lt: [255, 192, 210] },
+        { dk: [104, 16, 44], md: [224, 68, 118], lt: [255, 200, 216] },
+        { dk: [82, 10, 34], md: [198, 42, 92], lt: [255, 178, 202] },
+        { dk: [110, 22, 50], md: [228, 86, 124], lt: [255, 208, 218] },
+        { dk: [96, 18, 46], md: [208, 62, 110], lt: [255, 190, 212] },
+      ];
+
+      const roseDefs = [];
+
+      for (let i = 0; i < 6; i++) {
+        const ang = (i * Math.PI * 2) / 6 + 0.28;
+        const rad = 0.28;
+        roseDefs.push({
+          p: [Math.sin(ang) * rad, 1.21 + (i % 2) * 0.04, Math.cos(ang) * rad],
+          n: [Math.sin(ang) * 0.34, 0.92, Math.cos(ang) * 0.34],
+          sc: 0.26 + (i % 2) * 0.015,
+          pal: (i * 2) % rosePalettes.length,
+          pt: 19,
+        });
+      }
+
+      for (let i = 0; i < 12; i++) {
+        const ang = (i * Math.PI * 2) / 12 + 0.14;
+        const rad = 0.54 + (i % 2) * 0.06;
+        roseDefs.push({
+          p: [Math.sin(ang) * rad, 0.96 + (i % 2) * 0.08, Math.cos(ang) * rad * 0.96],
+          n: [Math.sin(ang) * 0.58, 0.78, Math.cos(ang) * 0.58],
+          sc: 0.275 + (i % 3) * 0.01,
+          pal: (i + 1) % rosePalettes.length,
+          pt: 19,
+        });
+      }
+
+      for (let i = 0; i < 18; i++) {
+        const ang = (i * Math.PI * 2) / 18;
+        const rad = 0.79 + (i % 2) * 0.045;
+        roseDefs.push({
+          p: [Math.sin(ang) * rad, 0.65 + (i % 3) * 0.045, Math.cos(ang) * rad * 0.95],
+          n: [Math.sin(ang) * 0.78, 0.56, Math.cos(ang) * 0.78],
+          sc: 0.27 + (i % 2) * 0.015,
+          pal: (i + 3) % rosePalettes.length,
+          pt: 18,
+        });
+      }
+
+      roseDefs.forEach(function (rd, idx) {
+        const pal = rosePalettes[rd.pal];
+        buildRose(rd.p, rd.n, rd.sc, pal.dk, pal.md, pal.lt, rd.pt, 0.26 + (idx / roseDefs.length) * 0.24);
+      });
+
+      const lilyDefs = [
+        { p: [0.0, 1.34, 0.10], n: [0.02, 0.96, 0.28], sc: 0.62, d: 0.48 },
+      ];
+      for (let i = 0; i < 7; i++) {
+        const ang = (i * Math.PI * 2) / 7 + 0.12;
+        const rad = 0.66;
+        lilyDefs.push({
+          p: [Math.sin(ang) * rad, 0.98 + (i % 2) * 0.06, Math.cos(ang) * rad * 0.96],
+          n: [Math.sin(ang) * 0.62, 0.76, Math.cos(ang) * 0.62],
+          sc: 0.54 + (i % 2) * 0.02,
+          d: 0.51 + i * 0.02,
+        });
+      }
+      lilyDefs.forEach(function (l) {
+        buildLily(l.p, l.n, l.sc, l.d);
+      });
+
+      const bbCenters = [
+        [0.0, 1.32, 0.3], [-0.26, 1.28, 0.16], [0.26, 1.28, 0.16], [0.0, 1.34, -0.2],
+        [-0.32, 0.74, 0.72], [0.32, 0.74, 0.72], [-0.72, 0.74, 0.52], [0.72, 0.74, 0.52],
+        [-0.6, 1.02, 0.28], [0.6, 1.02, 0.28], [0.0, 1.14, 0.44], [-0.22, 1.34, 0.14],
+        [0.22, 1.34, 0.14], [0.0, 0.88, -0.74], [-0.56, 0.86, -0.52], [0.56, 0.86, -0.52],
+        [0.0, 1.44, -0.06], [-0.34, 1.22, -0.2],
+      ];
+      bbCenters.forEach(function (c) {
+        buildBabysBreath(c, 34, 0.16, 0.64);
+      });
+
+      buildRealisticStems();
+
+      // 9. Blue Morpho Butterflies
+      const bfPosArr = [];
+      const bfColArr = [];
+      const bfColByteArr = [];
+      const bfMetaArr = [];
+
+      const bNu = useWebGL ? 68 : 38;
+      const bNv = useWebGL ? 30 : 16;
+      const bfSides = [-1, 1];
+      for (let sIdx = 0; sIdx < bfSides.length; sIdx++) {
+        const side = bfSides[sIdx];
+        const partKind = side < 0 ? 1.0 : 2.0;
+        for (let i = 0; i < bNu; i++) {
+          for (let j = 0; j < bNv; j++) {
+            const u = (i + Math.random()) / bNu;
+            const v = (j + Math.random()) / bNv;
+            const isEdge = u < 0.08 || u > 0.92 || v > 0.88;
+            const wx = side * (0.015 + 0.2 * Math.sin(u * Math.PI)) * (0.26 + 0.74 * v);
+            const wy = (0.155 * Math.sin(u * Math.PI * 1.16) - 0.068 * u) * (0.35 + 0.65 * v);
+            bfPosArr.push(wx, wy, 0);
+
+            if (isEdge) {
+              bfColArr.push(10 / 255, 13 / 255, 20 / 255);
+              bfColByteArr.push(10, 13, 20);
+            } else {
+              const vein = Math.abs(Math.sin(u * 17 + v * 3.2)) < 0.075 ? 0.35 : 1.0;
+              const cr = 0;
+              const cg = clampVal(lerpVal(110, 216, v) * vein, 0, 255);
+              const cb = clampVal(255 * vein, 0, 255);
+              bfColArr.push(cr / 255, cg / 255, cb / 255);
+              bfColByteArr.push(cr, cg, cb);
+            }
+            bfMetaArr.push(0.0, 0.95, partKind);
+          }
+        }
+      }
+      for (let k = -18; k <= 18; k++) {
+        bfPosArr.push(0, k * 0.007, 0);
+        bfColArr.push(10 / 255, 13 / 255, 20 / 255);
+        bfColByteArr.push(10, 13, 20);
+        bfMetaArr.push(0.0, 1.12, 3.0);
+      }
+      const bfCount = bfMetaArr.length / 3;
+
+      // ============================================================
+      // Start WebGL 1 Primary Loop OR Canvas 2D Z-Buffer Fallback
+      // ============================================================
+      if (useWebGL) {
+        const gl = glEnv.gl;
+        const bouquetProg = glEnv.bouquetProg;
+        const butterflyProg = glEnv.butterflyProg;
+
+        function handleResizeGL() {
+          dpr = Math.min(window.devicePixelRatio || 1, 2);
+          viewWidth = Math.max(320, Math.round(window.innerWidth * dpr));
+          viewHeight = Math.max(320, Math.round(window.innerHeight * dpr));
+          canvas.width = viewWidth;
+          canvas.height = viewHeight;
+          gl.viewport(0, 0, viewWidth, viewHeight);
+        }
+        window.addEventListener("resize", handleResizeGL);
+        handleResizeGL();
+
+        function makeBuf(arr) {
+          const b = gl.createBuffer();
+          gl.bindBuffer(gl.ARRAY_BUFFER, b);
+          gl.bufferData(gl.ARRAY_BUFFER, arr, gl.STATIC_DRAW);
+          return b;
+        }
+
+        const bTargetBuf = makeBuf(bTarget.subarray(0, bCount * 3));
+        const bScatterBuf = makeBuf(bScatter.subarray(0, bCount * 3));
+        const bColorBuf = makeBuf(bColor.subarray(0, bCount * 3));
+        const bMetaBuf = makeBuf(bMeta.subarray(0, bCount * 3));
+
+        const bfPosBuf = makeBuf(new Float32Array(bfPosArr));
+        const bfColBuf = makeBuf(new Float32Array(bfColArr));
+        const bfMetaBuf = makeBuf(new Float32Array(bfMetaArr));
+
+        const bLoc = {
+          aTarget: gl.getAttribLocation(bouquetProg, "aTarget"),
+          aScatter: gl.getAttribLocation(bouquetProg, "aScatter"),
+          aColor: gl.getAttribLocation(bouquetProg, "aColor"),
+          aMeta: gl.getAttribLocation(bouquetProg, "aMeta"),
+          uBuildTime: gl.getUniformLocation(bouquetProg, "uBuildTime"),
+          uClock: gl.getUniformLocation(bouquetProg, "uClock"),
+          uRotY: gl.getUniformLocation(bouquetProg, "uRotY"),
+          uRotX: gl.getUniformLocation(bouquetProg, "uRotX"),
+          uZoom: gl.getUniformLocation(bouquetProg, "uZoom"),
+          uAspect: gl.getUniformLocation(bouquetProg, "uAspect"),
+          uDpr: gl.getUniformLocation(bouquetProg, "uDpr"),
+          uDotSize: gl.getUniformLocation(bouquetProg, "uDotSize"),
+          uRefDist: gl.getUniformLocation(bouquetProg, "uRefDist"),
+          uWorldScale: gl.getUniformLocation(bouquetProg, "uWorldScale"),
+        };
+
+        const bfLoc = {
+          aTarget: gl.getAttribLocation(butterflyProg, "aTarget"),
+          aColor: gl.getAttribLocation(butterflyProg, "aColor"),
+          aMeta: gl.getAttribLocation(butterflyProg, "aMeta"),
+          uClock: gl.getUniformLocation(butterflyProg, "uClock"),
+          uFade: gl.getUniformLocation(butterflyProg, "uFade"),
+          uRotY: gl.getUniformLocation(butterflyProg, "uRotY"),
+          uRotX: gl.getUniformLocation(butterflyProg, "uRotX"),
+          uZoom: gl.getUniformLocation(butterflyProg, "uZoom"),
+          uAspect: gl.getUniformLocation(butterflyProg, "uAspect"),
+          uDpr: gl.getUniformLocation(butterflyProg, "uDpr"),
+          uDotSize: gl.getUniformLocation(butterflyProg, "uDotSize"),
+          uRefDist: gl.getUniformLocation(butterflyProg, "uRefDist"),
+          uWorldScale: gl.getUniformLocation(butterflyProg, "uWorldScale"),
+          uObjPos: gl.getUniformLocation(butterflyProg, "uObjPos"),
+          uObjYaw: gl.getUniformLocation(butterflyProg, "uObjYaw"),
+          uObjPitch: gl.getUniformLocation(butterflyProg, "uObjPitch"),
+          uFlap: gl.getUniformLocation(butterflyProg, "uFlap"),
+        };
+
+        function bindAttr(buf, loc, n) {
+          if (loc < 0) return;
+          gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+          gl.enableVertexAttribArray(loc);
+          gl.vertexAttribPointer(loc, n, gl.FLOAT, false, 0, 0);
+        }
+
+        gl.enable(gl.DEPTH_TEST);
+        gl.depthFunc(gl.LESS);
+        gl.clearColor(0.0, 0.0, 0.0, 0.0);
+
+        function renderGL(now) {
+          const dt = Math.min((now - lastTimestamp) / 1000, 0.05);
+          lastTimestamp = now;
+          simTime += dt;
+
+          renderTextParticles(simTime);
+
+          camZoom += (targetZoom - camZoom) * Math.min(1, dt * 8.0);
+          if (!isDragging && activePointers.size === 0) {
+            if (autoRotate) camYaw += dt * 0.24;
+            camYaw += velYaw;
+            camPitch = clampVal(camPitch + velPitch, -0.78, 1.15);
+            velYaw *= 0.92;
+            velPitch *= 0.92;
+          }
+
+          const aspect = viewWidth / viewHeight;
+          const worldScale = aspect < 1 ? 0.50 * aspect : 0.50;
+          const buildTime = simTime * 0.27;
+          const refDist = 5.0;
+          const dotSize = 1.9;
+
+          gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+          gl.depthMask(true);
+          gl.disable(gl.BLEND);
+          gl.useProgram(bouquetProg);
+          bindAttr(bTargetBuf, bLoc.aTarget, 3);
+          bindAttr(bScatterBuf, bLoc.aScatter, 3);
+          bindAttr(bColorBuf, bLoc.aColor, 3);
+          bindAttr(bMetaBuf, bLoc.aMeta, 3);
+          gl.uniform1f(bLoc.uBuildTime, buildTime);
+          gl.uniform1f(bLoc.uClock, simTime);
+          gl.uniform1f(bLoc.uRotY, camYaw);
+          gl.uniform1f(bLoc.uRotX, camPitch);
+          gl.uniform1f(bLoc.uZoom, camZoom);
+          gl.uniform1f(bLoc.uAspect, aspect);
+          gl.uniform1f(bLoc.uDpr, dpr);
+          gl.uniform1f(bLoc.uDotSize, dotSize);
+          gl.uniform1f(bLoc.uRefDist, refDist);
+          gl.uniform1f(bLoc.uWorldScale, worldScale);
+          gl.drawArrays(gl.POINTS, 0, bCount);
+
+          const bfFade = smoothRange(1.2, 2.2, simTime);
+          if (bfFade > 0.01) {
+            gl.enable(gl.BLEND);
+            gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+            gl.useProgram(butterflyProg);
+            bindAttr(bfPosBuf, bfLoc.aTarget, 3);
+            bindAttr(bfColBuf, bfLoc.aColor, 3);
+            bindAttr(bfMetaBuf, bfLoc.aMeta, 3);
+            gl.uniform1f(bfLoc.uClock, simTime);
+            gl.uniform1f(bfLoc.uFade, bfFade);
+            gl.uniform1f(bfLoc.uRotY, camYaw);
+            gl.uniform1f(bfLoc.uRotX, camPitch);
+            gl.uniform1f(bfLoc.uZoom, camZoom);
+            gl.uniform1f(bfLoc.uAspect, aspect);
+            gl.uniform1f(bfLoc.uDpr, dpr);
+            gl.uniform1f(bfLoc.uDotSize, dotSize);
+            gl.uniform1f(bfLoc.uRefDist, refDist);
+            gl.uniform1f(bfLoc.uWorldScale, worldScale);
+
+            const a1 = simTime * 0.62;
+            gl.uniform3f(bfLoc.uObjPos, 1.38 * Math.sin(a1), 1.08 + 0.28 * Math.sin(a1 * 2.0), 0.9 * Math.cos(a1));
+            gl.uniform1f(bfLoc.uObjYaw, a1 + Math.PI * 0.5);
+            gl.uniform1f(bfLoc.uObjPitch, 0.24 + 0.14 * Math.cos(a1 * 2.0));
+            gl.uniform1f(bfLoc.uFlap, Math.sin(simTime * 11.2) * 0.72);
+            gl.drawArrays(gl.POINTS, 0, bfCount);
+
+            const a2 = -simTime * 0.54 + 2.4;
+            gl.uniform3f(bfLoc.uObjPos, 1.24 * Math.sin(a2), 1.26 + 0.24 * Math.cos(a2 * 1.8), 0.82 * Math.cos(a2));
+            gl.uniform1f(bfLoc.uObjYaw, a2 - Math.PI * 0.5);
+            gl.uniform1f(bfLoc.uObjPitch, -0.2 + 0.12 * Math.sin(a2 * 1.8));
+            gl.uniform1f(bfLoc.uFlap, Math.sin(simTime * 12.6 + 1.1) * 0.76);
+            gl.drawArrays(gl.POINTS, 0, bfCount);
+          }
+
+          requestAnimationFrame(renderGL);
+        }
+
+        requestAnimationFrame(renderGL);
+      } else {
+        // Automatic Canvas 2D ImageData + Float32Array Z-Buffer Fallback
+        const ctx = canvas.getContext("2d", { alpha: true });
+        let imgData = null;
+        let pixBuf = null;
+        let zBuf = null;
+
+        function handleResize2D() {
+          dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+          viewWidth = Math.max(320, Math.round(window.innerWidth * dpr));
+          viewHeight = Math.max(320, Math.round(window.innerHeight * dpr));
+          canvas.width = viewWidth;
+          canvas.height = viewHeight;
+          imgData = ctx.createImageData(viewWidth, viewHeight);
+          pixBuf = imgData.data;
+          zBuf = new Float32Array(viewWidth * viewHeight);
+        }
+        window.addEventListener("resize", handleResize2D);
+        handleResize2D();
+
+        function clearFrame2D() {
+          const total = viewWidth * viewHeight;
+          for (let i = 0; i < total; i++) {
+            zBuf[i] = 1e9;
+            pixBuf[i * 4 + 3] = 0;
+          }
+        }
+
+        function drawButterfly2D(angle, yBase, zRad, xRad, flap, cy, sy, cx, sx, halfW, halfH, scaleP, camDist, fade) {
+          const bx = xRad * Math.sin(angle);
+          const by = yBase;
+          const bz = zRad * Math.cos(angle);
+          const bYaw = angle + Math.PI * 0.5;
+          const cBy = Math.cos(bYaw);
+          const sBy = Math.sin(bYaw);
+          const cF = Math.cos(flap);
+          const sF = Math.sin(flap);
+
+          for (let i = 0; i < bfCount; i++) {
+            const i3 = i * 3;
+            const kind = bfMetaArr[i3 + 2];
+            let wx = bfPosArr[i3];
+            const wy = bfPosArr[i3 + 1];
+            let wz = bfPosArr[i3 + 2];
+
+            if (kind > 0.5 && kind < 2.5) {
+              wx = bfPosArr[i3] * cF;
+              wz = bfPosArr[i3 + 2] + Math.abs(bfPosArr[i3]) * sF;
+            }
+
+            const worldX = wx * cBy + wz * sBy + bx;
+            const worldY = wy + by;
+            const worldZ = -wx * sBy + wz * cBy + bz;
+
+            const ryX = worldX * cy + worldZ * sy;
+            const ryZ = -worldX * sy + worldZ * cy;
+            const vpY = worldY * cx - ryZ * sx;
+            const vpZ = worldY * sx + ryZ * cx;
+
+            const depth = camDist - vpZ;
+            if (depth <= 0.8) continue;
+
+            const invZ = camDist / depth;
+            const px = (halfW + ryX * scaleP * invZ) | 0;
+            const py = (halfH - (vpY + 0.04) * scaleP * invZ) | 0;
+            if (px < 0 || px >= viewWidth || py < 0 || py >= viewHeight) continue;
+
+            const zIdx = py * viewWidth + px;
+            if (depth < zBuf[zIdx]) {
+              zBuf[zIdx] = depth;
+              const p = zIdx * 4;
+              pixBuf[p] = clampVal(bfColByteArr[i3] * fade, 0, 255);
+              pixBuf[p + 1] = clampVal(bfColByteArr[i3 + 1] * fade, 0, 255);
+              pixBuf[p + 2] = clampVal(bfColByteArr[i3 + 2] * fade, 0, 255);
+              pixBuf[p + 3] = 255;
+            }
+          }
+        }
+
+        function render2D(now) {
+          const dt = Math.min((now - lastTimestamp) / 1000, 0.05);
+          lastTimestamp = now;
+          simTime += dt;
+
+          renderTextParticles(simTime);
+
+          camZoom += (targetZoom - camZoom) * Math.min(1, dt * 8.0);
+          if (!isDragging && activePointers.size === 0) {
+            if (autoRotate) camYaw += dt * 0.24;
+            camYaw += velYaw;
+            camPitch = clampVal(camPitch + velPitch, -0.78, 1.15);
+            velYaw *= 0.92;
+            velPitch *= 0.92;
+          }
+
+          clearFrame2D();
+
+          const buildTime = simTime * 0.27;
+          const cy = Math.cos(camYaw);
+          const sy = Math.sin(camYaw);
+          const cx = Math.cos(camPitch);
+          const sx = Math.sin(camPitch);
+          const camDist = 5.0;
+          const halfW = viewWidth * 0.5;
+          const halfH = viewHeight * 0.5;
+          const scaleP = Math.min(viewWidth, viewHeight) * 0.258 * camZoom;
+          const breathe = 1.0 + 0.006 * Math.sin(simTime * 1.4);
+
+          for (let i = 0; i < bCount; i++) {
+            const i3 = i * 3;
+            const aDelay = bMeta[i3];
+            let rawT = (buildTime - aDelay) / 0.34;
+            if (rawT <= 0.0) continue;
+            if (rawT > 1.0) rawT = 1.0;
+            const easeT = rawT * rawT * (3.0 - 2.0 * rawT);
+
+            let lx, ly, lz;
+            if (easeT >= 0.999) {
+              lx = bTarget[i3] * breathe;
+              ly = bTarget[i3 + 1] * breathe;
+              lz = bTarget[i3 + 2] * breathe;
+            } else {
+              const invE = 1.0 - easeT;
+              lx = bScatter[i3] * invE + bTarget[i3] * easeT;
+              ly = bScatter[i3 + 1] * invE + bTarget[i3 + 1] * easeT;
+              lz = bScatter[i3 + 2] * invE + bTarget[i3 + 2] * easeT;
+            }
+
+            const ryX = lx * cy + lz * sy;
+            const ryZ = -lx * sy + lz * cy;
+            const vpY = ly * cx - ryZ * sx;
+            const vpZ = ly * sx + ryZ * cx;
+
+            const depth = camDist - vpZ;
+            if (depth <= 0.8) continue;
+
+            const invZ = camDist / depth;
+            const px = (halfW + ryX * scaleP * invZ) | 0;
+            const py = (halfH - (vpY + 0.04) * scaleP * invZ) | 0;
+            if (px < 0 || px >= viewWidth || py < 0 || py >= viewHeight) continue;
+
+            const zIdx = py * viewWidth + px;
+            if (depth < zBuf[zIdx]) {
+              zBuf[zIdx] = depth;
+              const shade = clampVal(1.1 - (depth - 3.9) * 0.14, 0.56, 1.16) * (0.58 + 0.42 * easeT);
+              const p = zIdx * 4;
+              pixBuf[p] = clampVal(bColByteArr[i3] * shade, 0, 255);
+              pixBuf[p + 1] = clampVal(bColByteArr[i3 + 1] * shade, 0, 255);
+              pixBuf[p + 2] = clampVal(bColByteArr[i3 + 2] * shade, 0, 255);
+              pixBuf[p + 3] = 255;
+            }
+          }
+
+          const bfFade = smoothRange(1.2, 2.2, simTime);
+          if (bfFade > 0.01) {
+            const a1 = simTime * 0.62;
+            drawButterfly2D(a1, 1.08 + 0.28 * Math.sin(a1 * 2.0), 0.9, 1.38, Math.sin(simTime * 11.2) * 0.72, cy, sy, cx, sx, halfW, halfH, scaleP, camDist, bfFade);
+            const a2 = -simTime * 0.54 + 2.4;
+            drawButterfly2D(a2, 1.26 + 0.24 * Math.cos(a2 * 1.8), 0.82, 1.24, Math.sin(simTime * 12.6 + 1.1) * 0.76, cy, sy, cx, sx, halfW, halfH, scaleP, camDist, bfFade);
+          }
+
+          ctx.putImageData(imgData, 0, 0);
+          requestAnimationFrame(render2D);
+        }
+
+        requestAnimationFrame(render2D);
+      }
+    })();
+  </script>
+</body>
+</html>
